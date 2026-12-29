@@ -1,9 +1,48 @@
 #!/bin/bash
 # Kruzzy console
+
+# Mode panel (jalankan di VPS): bash kruzz.sh panel
+if [ "$1" = panel ]; then
+  cd /var/www/pterodactyl || exit 1
+  python3 - <<'PY' || exit 1
+import shutil, os
+p = 'resources/scripts/components/server/console/Console.tsx'
+s = open(p).read()
+if 'const kz = ' in s: print('Sudah dipasang'); raise SystemExit(0)
+mark, call = 'const TERMINAL_PRELUDE', 'line.replace(/(?:'
+if mark not in s or call not in s: raise SystemExit('GAGAL: kode beda, file tidak diubah')
+kz = r"""const kz = (line: string): string => {
+    const t = line.replace(/\u001b\[[0-9;]*m/g, '').trim();
+    const hide = ['/home/container$', 'for line in $vars', 'Pulling from ', 'Status: ', 'Digest: '];
+    if (hide.some((h) => t.includes(h)) || /^v\d+\.\d+\.\d+$/.test(t)) return '';
+    return [
+        ['[Pterodactyl Daemon]:', '[Kruzzy Daemon]:'],
+        ['container@pterodactyl', 'kruzzy@panel'],
+        ['Updating process configuration files...', 'Siapin konfigurasi...'],
+        ['Ensuring file permissions are set correctly, this could take a few seconds...', 'Cek izin file...'],
+        ['Pulling Docker container image, this could take a few minutes to complete...', 'Siapin image...'],
+        ['Finished pulling Docker container image', 'Image siap'],
+    ].reduce((out, [a, b]) => out.split(a).join(b), line);
+};
+
+"""
+s = s.replace(call, 'kz(line).replace(/(?:')
+s = s.replace('container@pterodactyl~', 'kruzzy@panel~')
+s = s.replace(mark, kz + mark, 1)
+shutil.copy(p, '/root/Console.tsx.v2.bak')
+open(p, 'w').write(s)
+print('OK')
+PY
+  export NODE_OPTIONS=--openssl-legacy-provider
+  yarn build:production
+  exit
+fi
 cd "${KDIR:-/home/container}" || exit 1
 C='\e[1;36m'; G='\e[1;32m'; R='\e[1;31m'; Y='\e[1;33m'; N='\e[0m'
 LOG=.kruzzy.log
 trap ':' INT
+export FORCE_COLOR=1 npm_config_color=always
+printf '\e[2J\e[3J\e[H'
 
 row() { printf "${C}│${N} %-7s %s\n" "$1" "$2"; }
 
@@ -16,21 +55,16 @@ row OS "$(. /etc/os-release; echo "$PRETTY_NAME")"
 row Kernel "$(uname -r)"
 row CPU "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
 row Core "$(nproc)"
-row RAM "${SERVER_MEMORY:-?} MB"
+ram="${SERVER_MEMORY:-?} MB"; [ "$SERVER_MEMORY" = 0 ] && ram=Unlimited
+row RAM "$ram"
 row Disk "$(du -sh . 2>/dev/null | cut -f1) terpakai"
 row Alamat "${SERVER_IP:-?}:${SERVER_PORT:-?}"
 row Node "$(node -v 2>/dev/null)"
 
-# benchmark singkat
-s=$(date +%s%N)
-head -c 200M /dev/zero | sha256sum >/dev/null
-ms=$(( ($(date +%s%N) - s) / 1000000 + 1 ))
-row "B.CPU" "$(( 200000 / ms )) MB/s"
-row "B.Disk" "$(LC_ALL=C dd if=/dev/zero of=.bench bs=1M count=64 conv=fdatasync 2>&1 | tail -1 | awk -F', ' '{print $NF}')"
-rm -f .bench
 printf "${C}╰─────────────────────${N}\n\n"
 
 gagal() {  # $1=judul $2=exit code
+  sed -i 's/\x1b\[[0-9;]*m//g' "$LOG"
   printf "\n${R}✘ %s (exit %s)${N}\n" "$1" "$2"
   err=$(grep -m1 -E '[A-Za-z]*Error\b|npm (ERR!|error) code' "$LOG")
   [ -n "$err" ] && echo "Error  $err"
@@ -68,7 +102,6 @@ step() {  # $1=nama, sisanya perintah
 [ -f package.json ] && step "Pasang module" npm install $NPM_FLAGS
 
 printf "\n${G}● Server running${N}\n"
-export FORCE_COLOR=0
 ${CMD_RUN:-npm start} 2>&1 | tee -i "$LOG"
 rc=${PIPESTATUS[0]}
 case $rc in
