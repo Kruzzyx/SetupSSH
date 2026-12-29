@@ -5,13 +5,22 @@
 if [ "$1" = panel ]; then
   cd /var/www/pterodactyl || exit 1
   python3 - <<'PY' || exit 1
-import shutil, os
+import re, shutil, os, pathlib
+
+def simpan(p, s):
+    bak = '/root/' + os.path.basename(p) + '.asli.bak'
+    if not os.path.exists(bak): shutil.copy(p, bak)
+    open(p, 'w').write(s)
+
+# 1. Filter pesan console
 p = 'resources/scripts/components/server/console/Console.tsx'
 s = open(p).read()
-if 'const kz = ' in s: print('Sudah dipasang'); raise SystemExit(0)
-mark, call = 'const TERMINAL_PRELUDE', 'line.replace(/(?:'
-if mark not in s or call not in s: raise SystemExit('GAGAL: kode beda, file tidak diubah')
-kz = r"""const kz = (line: string): string => {
+if 'const kz = ' in s:
+    print('Filter sudah dipasang')
+else:
+    mark, call = 'const TERMINAL_PRELUDE', 'line.replace(/(?:'
+    if mark not in s or call not in s: raise SystemExit('GAGAL: kode beda, file tidak diubah')
+    kz = r"""const kz = (line: string): string => {
     const t = line.replace(/\u001b\[[0-9;]*m/g, '').trim();
     const hide = ['/home/container$', 'for line in $vars', 'Pulling from ', 'Status: ', 'Digest: '];
     if (hide.some((h) => t.includes(h)) || /^v\d+\.\d+\.\d+$/.test(t)) return '';
@@ -26,12 +35,52 @@ kz = r"""const kz = (line: string): string => {
 };
 
 """
-s = s.replace(call, 'kz(line).replace(/(?:')
-s = s.replace('container@pterodactyl~', 'kruzzy@panel~')
-s = s.replace(mark, kz + mark, 1)
-shutil.copy(p, '/root/Console.tsx.v2.bak')
-open(p, 'w').write(s)
-print('OK')
+    s = s.replace(call, 'kz(line).replace(/(?:')
+    s = s.replace('container@pterodactyl~', 'kruzzy@panel~')
+    s = s.replace(mark, kz + mark, 1)
+    simpan(p, s)
+    print('Filter OK')
+
+# 2. Tampilan offline
+files = [str(f) for f in pathlib.Path('resources/scripts').rglob('*.ts*') if 'Pencet Start' in f.read_text()]
+call = re.compile(r'^(\s*)([\w.?]+)\.(?:writeln|write)\(.*\);\s*$')
+if len(files) != 1:
+    print('Offline dilewati: teks "Pencet Start" ketemu di', len(files), 'file')
+    raise SystemExit(0)
+f = files[0]
+s = open(f).read()
+if 'KRUZZY EGG' in s:
+    print('Offline sudah dipasang')
+    raise SystemExit(0)
+lines = s.split('\n')
+hit = [i for i, l in enumerate(lines) if 'Pencet Start' in l]
+m = call.match(lines[hit[0]])
+if len(hit) != 1 or not m:
+    print('Offline dilewati: format baris beda di', f)
+    raise SystemExit(0)
+pad, term = m.group(1), m.group(2)
+block = r"""[
+    '\x1b[1;36m╭─ ⚡ KRUZZY EGG ─────\x1b[0m',
+    ...[
+        ['OS', 'Debian GNU/Linux 13 (trixie)'],
+        ['CPU', 'AMD EPYC 9754'],
+        ['Core', '1'],
+        ['RAM', 'Unlimited'],
+        ['Node', 'v24.24.0'],
+        ['Status', '\x1b[1;31m● OFFLINE\x1b[0m'],
+    ].map(([k, v]) => `\x1b[1;36m│\x1b[0m ${k.padEnd(7)} ${v}`),
+    '\x1b[1;36m╰─────────────────────\x1b[0m',
+    '',
+    '🚀 Pencet \x1b[1;32mStart\x1b[0m buat nyalain server',
+].forEach((row) => TERM.writeln(row));""".replace('TERM', term)
+out = []
+for i, l in enumerate(lines):
+    if i == hit[0]:
+        out += [pad + b for b in block.split('\n')]
+    elif not ('SERVER OFFLINE' in l and call.match(l)):
+        out.append(l)
+simpan(f, '\n'.join(out))
+print('Offline OK')
 PY
   export NODE_OPTIONS=--openssl-legacy-provider
   yarn build:production
@@ -60,7 +109,6 @@ row RAM "$ram"
 row Disk "$(du -sh . 2>/dev/null | cut -f1) terpakai"
 row Alamat "${SERVER_IP:-?}:${SERVER_PORT:-?}"
 row Node "$(node -v 2>/dev/null)"
-
 printf "${C}╰─────────────────────${N}\n\n"
 
 gagal() {  # $1=judul $2=exit code
