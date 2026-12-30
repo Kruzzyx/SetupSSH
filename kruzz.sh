@@ -415,7 +415,7 @@ const fs = require('fs');
 let ada = false;
 for (const f of process.argv.slice(2)) {
     const s = fs.readFileSync(f, 'utf8').replace(
-        /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|(?<=[(,=:\[!&|?;{}]\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\/\\\n])+\//g,
+        /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\/(?<=[(,=:\[!&|?;{}][ \t]{0,8}\/)(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\/\\\n])+\//g,
         (m) => m.replace(/[^\n]/g, '_'));
     const re = /[{}()\[\]]|\b(function\b\s*\*?|var\b|let\b|const\b|class\b)\s*([A-Za-z_$][\w$]*)/g;
     const seen = new Map();
@@ -431,9 +431,9 @@ for (const f of process.argv.slice(2)) {
 process.exit(ada ? 3 : 0);
 JS
   local files hasil
-  mapfile -t files < <(find . -path '*/node_modules' -prune -o -type f \( -name '*.js' -o -name '*.cjs' -o -name '*.mjs' \) -size -1024k -print)
+  mapfile -t files < <(find . \( -name node_modules -o -name '.?*' -o -name dist -o -name build -o -name session -o -name sessions \) -prune -o -type f \( -name '*.js' -o -name '*.cjs' -o -name '*.mjs' \) -size -200k -print)
   [ ${#files[@]} -eq 0 ] && return 0
-  hasil=$(node /tmp/dobel.js "${files[@]}" 2>/dev/null)
+  hasil=$(timeout 8 node /tmp/dobel.js "${files[@]}" 2>/dev/null)
   [ $? -eq 3 ] || return 0
   printf "\n${Y}⚠ PERINGATAN (ini bukan error)${N}\n%s\nHapus atau ganti nama salah satunya, lalu Start lagi.\n" "$hasil"
   exit 0
