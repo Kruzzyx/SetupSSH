@@ -170,6 +170,63 @@ row Alamat "${SERVER_IP:-?}:${SERVER_PORT:-?}"
 row Node "$(node -v 2>/dev/null)"
 printf "${C}╰─────────────────────${N}\n\n"
 
+cari_kurung() {  # $1=file, hasil: "baris karakter" dari pembuka yang belum ditutup
+  cat > /tmp/cek.js <<'JS'
+const s = require('fs').readFileSync(process.argv[2], 'utf8');
+const lines = s.split('\n');
+const indent = (n) => lines[n - 1].match(/^[ \t]*/)[0].length;
+const pair = { '}': '{', ')': '(', ']': '[' };
+const stack = [];
+let line = 1, prev = '', suspect = null;
+const skip = (to) => { for (; i < to; i++) if (s[i] === '\n') line++; };
+let i = 0;
+function template() {
+    while (i < s.length) {
+        if (s[i] === '\\') skip(i + 2);
+        else if (s[i] === '`') { i++; return; }
+        else if (s[i] === '$' && s[i + 1] === '{') { stack.push({ c: '{', line, tpl: true }); i += 2; return; }
+        else skip(i + 1);
+    }
+}
+while (i < s.length) {
+    const c = s[i];
+    if (c === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; continue; }
+    if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); skip(e < 0 ? s.length : e + 2); continue; }
+    if (c === '"' || c === "'") {
+        i++;
+        while (i < s.length && s[i] !== c && s[i] !== '\n') skip(i + (s[i] === '\\' ? 2 : 1));
+        if (s[i] === c) i++;
+        prev = 'a'; continue;
+    }
+    if (c === '`') { i++; template(); prev = 'a'; continue; }
+    if (c === '/' && (/^$|[(,=:\[!&|?{};+\-*%<>^~]/.test(prev) || /\b(return|typeof|case)\s*$/.test(s.slice(Math.max(0, i - 10), i)))) {
+        let cls = false;
+        for (i++; i < s.length && s[i] !== '\n' && (cls || s[i] !== '/'); i++) {
+            if (s[i] === '\\') i++;
+            else if (s[i] === '[') cls = true;
+            else if (s[i] === ']') cls = false;
+        }
+        i++; prev = 'a'; continue;
+    }
+    if ('{(['.includes(c)) stack.push({ c, line });
+    else if (pair[c]) {
+        const top = stack[stack.length - 1];
+        if (!top || top.c !== pair[c]) { suspect = suspect || top; break; }
+        stack.pop();
+        if (top.tpl) { i++; template(); continue; }
+        const firstOnLine = lines[line - 1].trim().startsWith(c);
+        if (!suspect && firstOnLine && indent(line) < indent(top.line)) suspect = top;
+    }
+    if (c === '\n') line++;
+    else if (!/\s/.test(c)) prev = c;
+    i++;
+}
+const hit = suspect || stack[stack.length - 1];
+if (hit) console.log(hit.line, hit.c);
+JS
+  node /tmp/cek.js "$1" 2>/dev/null
+}
+
 gagal() {  # $1=judul $2=exit code
   sed -i 's/\x1b\[[0-9;]*m//g' "$LOG"
   local err loc f= l= s m
@@ -195,6 +252,15 @@ gagal() {  # $1=judul $2=exit code
   elif grep -q EADDRINUSE "$LOG"; then s="Port sudah dipakai. Pakai SERVER_PORT."
   elif grep -qE 'heap out of memory' "$LOG" || [ "$2" = 137 ]; then s="RAM kurang."
   else s="Baca pesan error di bawah."; fi
+
+  if grep -q 'Unexpected end of input' "$LOG" && [ -f "$f" ]; then
+    m=$(cari_kurung "$f")
+    if [ -n "$m" ]; then
+      l=${m% *}
+      s="Ada '${m#* }' yang belum ditutup. Cek blok yang dibuka di baris $l (perkiraan)."
+    fi
+  fi
+  grep -qE 'Cannot find (module|package)' "$LOG" && rm -f node_modules/.kruzzy-hash && touch node_modules/.kruzzy-ulang 2>/dev/null
 
   banner
   printf "${R}⚡ Kruzzy EGG — ERROR${N} (%s, exit %s)\n\n" "$1" "$2"
@@ -232,8 +298,20 @@ pasang() {
   if [ -f package.json ]; then npm install $NPM_FLAGS || return; fi
 }
 
-printf -- "- ${C}[1/4]${N} Cek package.json\n"
+hash_pkg() { md5sum package.json 2>/dev/null | cut -d' ' -f1; }
+perlu_install() {
+  [ -n "$UNNODE_PACKAGES$NODE_PACKAGES" ] && return 0
+  [ -d .git ] && [ "$AUTO_UPDATE" = 1 ] && return 0
+  [ -f package.json ] || return 1
+  [ -d node_modules ] || return 0
+  [ -f node_modules/.kruzzy-ulang ] && return 0
+  [ -f node_modules/.kruzzy-hash ] || return 1
+  [ "$(hash_pkg)" != "$(cat node_modules/.kruzzy-hash)" ]
+}
+
+printf -- "- ${C}[1/4]${N} Cek package.json & node_modules\n"
 cek_json
+if perlu_install; then
 printf -- "- ${C}[2/4]${N} Install module\n"
 bar 0 0
 t=$SECONDS p=0
@@ -249,6 +327,12 @@ wait $pid; rc=$?
 trap ':' INT
 [ "$rc" = 0 ] || gagal "Install module" "$rc"
 printf "\e[1A\e[2K- ${C}[3/4]${N} Module terpasang %ss\n" $((SECONDS-t))
+rm -f node_modules/.kruzzy-ulang
+else
+printf -- "- ${C}[2/4]${N} Module sudah ada\n"
+printf -- "- ${C}[3/4]${N} Install dilewati\n"
+fi
+[ -d node_modules ] && hash_pkg > node_modules/.kruzzy-hash
 printf -- "- ${C}[4/4]${N} ${G}Server running${N}\n"
 bar 100 $SECONDS
 ${CMD_RUN:-npm start} 2>&1 | tee -i "$LOG"
