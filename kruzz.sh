@@ -1,38 +1,134 @@
 #!/bin/bash
 # Kruzzy console
 
-# Mode panel (jalankan di VPS): bash kruzz.sh panel
+# Mode panel (jalankan di VPS sebagai root): bash kruzz.sh panel
 if [ "$1" = panel ]; then
 cd "${PANEL:-/var/www/pterodactyl}" || exit 1
+
+cat > "${SPEC_BIN:-/usr/local/bin/kruzz-spec.py}" <<'PY'
+#!/usr/bin/env python3
+import json, os, subprocess, time
+out = os.environ.get('SPEC_OUT', '/var/www/pterodactyl/public/kruzz-spec.json')
+def cpu():
+    v = list(map(int, open('/proc/stat').readline().split()[1:9]))
+    return sum(v), v[3] + v[4]
+def first(path, key, sep):
+    return next((l.split(sep, 1)[1].strip().strip('"') for l in open(path) if l.startswith(key)), '?')
+try: node = subprocess.check_output(['node', '-v'], text=True).strip()
+except Exception: node = '?'
+os_name = first('/etc/os-release', 'PRETTY_NAME', '=')
+model = first('/proc/cpuinfo', 'model name', ':')
+t0, i0 = cpu()
+while True:
+    time.sleep(2)
+    t1, i1 = cpu()
+    mem = {l.split(':')[0]: int(l.split()[1]) for l in open('/proc/meminfo')}
+    up = int(float(open('/proc/uptime').read().split()[0]))
+    data = dict(os=os_name, cpu=model, core=os.cpu_count(), node=node,
+        load=round(100 * (1 - (i1 - i0) / max(t1 - t0, 1))),
+        used=round((mem['MemTotal'] - mem['MemAvailable']) / 1048576, 1),
+        total=round(mem['MemTotal'] / 1048576, 1),
+        up=f'{up // 86400}h {up % 86400 // 3600}j {up % 3600 // 60}m')
+    t0, i0 = t1, i1
+    with open(out + '.tmp', 'w') as f: json.dump(data, f)
+    os.chmod(out + '.tmp', 0o644)
+    os.replace(out + '.tmp', out)
+    if os.environ.get('SPEC_ONCE'): break
+PY
+
 python3 - <<'PY' || exit 1
-import re, shutil
+import re, shutil, os
 p = 'resources/scripts/components/server/console/Console.tsx'
 s = open(p).read()
+draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
+        const c = '\u001b[1;36m';
+        const n = '\u001b[0m';
+        const row = (k: string, v: any) => `${c}│${n} ${k.padEnd(7)} ${v ?? '...'}`;
+        const lines = [
+            `${c}█   █ ████  █   █ █████ █████ █   █`,
+            '█  █  █   █ █   █    █     █   █ █ ',
+            '███   ████  █   █   █     █     █  ',
+            '█  █  █  █  █   █  █     █      █  ',
+            '█   █ █   █  ███  █████ █████   █  ',
+            '\u001b[1;35m█████  ████  ████',
+            '█     █     █    ',
+            '████  █  ██ █  ██',
+            '█     █   █ █   █',
+            `█████  ███   ███ ${n}`,
+            '',
+            `${c}╭─ ⚡ KRUZZY EGG ─────${n}`,
+            row('OS', info?.os),
+            row('CPU', info?.cpu?.slice(0, 28)),
+            row('Core', info?.core),
+            row('Load', info && `${info.load}%`),
+            row('RAM', info && `${info.used} / ${info.total} GB`),
+            row('Node', info?.node),
+            row('Uptime', info?.up),
+            row('Waktu', new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' })),
+            `${c}╰─────────────────────${n}`,
+            '',
+            '🚀 Pencet \u001b[1;32mStart\u001b[0m buat nyalain server',
+        ];
+        const home = first ? '\u001b[2J\u001b[3J\u001b[H' : '\u001b[H';
+        terminal.write(home + lines.map((l) => '\u001b[2K' + l).join('\r\n'));
+    };
+
+"""
+hook = """
+    const kzStatus = ServerContext.useStoreState((state) => state.status.value);
+
+    useEffect(() => {
+        if (!connected || kzStatus !== 'offline' || (terminal as any).kzErr) return;
+        (terminal as any).kzOff = true;
+        let info: any = null;
+        let tick = 0;
+        const draw = () => {
+            if (tick % 2 === 0) {
+                fetch('/kruzz-spec.json', { cache: 'no-store' })
+                    .then((r) => r.json())
+                    .then((d) => (info = d))
+                    .catch(() => null);
+            }
+            handlePowerChangeEvent(info, tick++ === 0);
+        };
+        draw();
+        const id = setInterval(draw, 1000);
+        return () => {
+            clearInterval(id);
+            (terminal as any).kzOff = false;
+        };
+    }, [connected, kzStatus]);
+"""
+s, a = re.subn(r'(?ms)^    const handlePowerChangeEvent = .*?(?=^    const handleCommandKeyDown)', lambda m: draw, s)
+s = re.sub(r'(?s)\n    const kzStatus = .*?\}, \[connected, kzStatus\]\);\n', '', s)
+kz = "kz(line) !== '' && " if 'const kz = ' in s else ''
 new = {
- 'STATUS': "(state: string) => { if (state === 'starting') (terminal as any).kzErr = false; },",
- 'CONSOLE_OUTPUT': "(line: string) => { if (line.includes('Kruzzy EGG — ERROR')) (terminal as any).kzErr = true; if (kz(line) !== '' && !line.includes('Daemon]:')) handleConsoleOutput(line); },",
+ 'STATUS': "(state: string) => { if (state !== 'offline') (terminal as any).kzOff = false; if (state === 'starting') (terminal as any).kzErr = false; },",
+ 'CONSOLE_OUTPUT': "(line: string) => { if (line.includes('Kruzzy EGG — ERROR')) (terminal as any).kzErr = true; if (!(terminal as any).kzOff && " + kz + "!line.includes('Daemon]:')) handleConsoleOutput(line); },",
 }
 for k, v in new.items():
     s, n = re.subn(r'(?m)^(\s*\[SocketEvent\.%s\]:).*,[ \t]*$' % k, lambda m: m.group(1) + ' ' + v, s)
     if n != 1: raise SystemExit('GAGAL di ' + k + ', file tidak diubah')
-if 'kzStatus' not in s:
-    mark = '\n    return (\n'
-    if s.count(mark) != 1: raise SystemExit('GAGAL: kode beda, file tidak diubah')
-    hook = """
-    const kzStatus = ServerContext.useStoreState((state) => state.status.value);
-
-    useEffect(() => {
-        if (connected && kzStatus === 'offline' && !(terminal as any).kzErr) {
-            handlePowerChangeEvent('offline');
-        }
-    }, [connected, kzStatus]);
-"""
-    s = s.replace(mark, hook + mark)
-shutil.copy(p, '/root/Console.tsx.v6.bak' if not __import__('os').environ.get('SKIP_BUILD') else p + '.bak')
+mark = '\n    return (\n'
+if a != 1 or s.count(mark) != 1: raise SystemExit('GAGAL: kode beda, file tidak diubah')
+s = s.replace(mark, hook + mark)
+if not os.environ.get('SKIP_BUILD'): shutil.copy(p, '/root/Console.tsx.v7.bak')
 open(p, 'w').write(s)
-print('OK')
+print('Patch OK')
 PY
-[ -n "$SKIP_BUILD" ] || NODE_OPTIONS=--openssl-legacy-provider yarn build:production
+[ -n "$SKIP_BUILD" ] && exit 0
+
+cat > /etc/systemd/system/kruzz-spec.service <<'UNIT'
+[Unit]
+Description=Kruzzy spek VPS
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/kruzz-spec.py
+Restart=always
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload && systemctl enable kruzz-spec && systemctl restart kruzz-spec
+NODE_OPTIONS=--openssl-legacy-provider yarn build:production
 exit
 fi
 
