@@ -170,14 +170,16 @@ row Alamat "${SERVER_IP:-?}:${SERVER_PORT:-?}"
 row Node "$(node -v 2>/dev/null)"
 printf "${C}╰─────────────────────${N}\n\n"
 
-cari_kurung() {  # $1=file, hasil: "baris karakter" dari pembuka yang belum ditutup
+cari_kurung() {  # $1=file, hasil: "baris_pembuka karakter baris_sisip"
   cat > /tmp/cek.js <<'JS'
+const vm = require('vm');
 const s = require('fs').readFileSync(process.argv[2], 'utf8');
 const lines = s.split('\n');
 const indent = (n) => lines[n - 1].match(/^[ \t]*/)[0].length;
 const pair = { '}': '{', ')': '(', ']': '[' };
-const stack = [];
-let line = 1, prev = '', suspect = null;
+const close = { '{': '}', '(': ')', '[': ']' };
+const stack = [], cand = [];
+let line = 1, prev = '', seen = 0, broken = false;
 const skip = (to) => { for (; i < to; i++) if (s[i] === '\n') line++; };
 let i = 0;
 function template() {
@@ -190,6 +192,15 @@ function template() {
 }
 while (i < s.length) {
     const c = s[i];
+    // baris baru sejajar/lebih kiri dari pembuka = blok itu harusnya sudah ditutup
+    if (!/\s/.test(c) && line !== seen) {
+        seen = line;
+        const top = stack[stack.length - 1];
+        const t = lines[line - 1].trim();
+        if (top && !top.tpl && line > top.line && indent(line) <= indent(top.line) &&
+            !/^([})\]\.\?:+|&{\[(]|\/\/|\/\*|\*|case\b|default\b)/.test(t))
+            cand.push({ c: top.c, open: top.line, at: line });
+    }
     if (c === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; continue; }
     if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); skip(e < 0 ? s.length : e + 2); continue; }
     if (c === '"' || c === "'") {
@@ -211,25 +222,34 @@ while (i < s.length) {
     if ('{(['.includes(c)) stack.push({ c, line });
     else if (pair[c]) {
         const top = stack[stack.length - 1];
-        if (!top || top.c !== pair[c]) { suspect = suspect || top; break; }
+        if (!top || top.c !== pair[c]) { broken = true; if (top) cand.push({ c: top.c, open: top.line, at: line }); break; }
         stack.pop();
         if (top.tpl) { i++; template(); continue; }
-        const firstOnLine = lines[line - 1].trim().startsWith(c);
-        if (!suspect && firstOnLine && indent(line) < indent(top.line)) suspect = top;
+        if (lines[line - 1].trim().startsWith(c) && indent(line) < indent(top.line))
+            cand.push({ c: top.c, open: top.line, at: line });
     }
     if (c === '\n') line++;
     else if (!/\s/.test(c)) prev = c;
     i++;
 }
-const hit = suspect || stack[stack.length - 1];
-if (hit) console.log(hit.line, hit.c);
+if (stack.length || broken) {
+    // pilih kandidat pertama yang bikin kodenya valid kalau kurungnya ditambahkan
+    const valid = (k) => {
+        const copy = lines.slice();
+        copy.splice(k.at - 1, 0, close[k.c]);
+        try { vm.compileFunction(copy.join('\n').replace(/^#!.*/, '')); return true; } catch (e) { return false; }
+    };
+    const last = stack[stack.length - 1];
+    const hit = cand.slice(0, 60).find(valid) || cand[0] || (last && { c: last.c, open: last.line, at: lines.length });
+    if (hit) console.log(`${hit.open} ${hit.c} ${hit.at}`);
+}
 JS
   node /tmp/cek.js "$1" 2>/dev/null
 }
 
 gagal() {  # $1=judul $2=exit code
   sed -i 's/\x1b\[[0-9;]*m//g' "$LOG"
-  local err loc f= l= s m
+  local err loc f= l= s m o k at
   err=$(grep -m1 -E '^([A-Za-z]*Error\b|npm (ERR!|error) code)' "$LOG")
   if grep -q EJSONPARSE "$LOG"; then
     f=package.json
@@ -253,11 +273,13 @@ gagal() {  # $1=judul $2=exit code
   elif grep -qE 'heap out of memory' "$LOG" || [ "$2" = 137 ]; then s="RAM kurang."
   else s="Baca pesan error di bawah."; fi
 
-  if grep -q 'Unexpected end of input' "$LOG" && [ -f "$f" ]; then
+  if grep -qE "Unexpected (end of input|token)|missing \)" "$LOG" && [ -f "$f" ]; then
     m=$(cari_kurung "$f")
     if [ -n "$m" ]; then
-      l=${m% *}
-      s="Ada '${m#* }' yang belum ditutup. Cek blok yang dibuka di baris $l (perkiraan)."
+      read -r o k at <<<"$m"
+      l=$at
+      case $k in '{') m='}' ;; '(') m=')' ;; *) m=']' ;; esac
+      s="'$k' di baris $o belum ditutup. Tambahin '$m' sebelum baris $at (perkiraan)."
     fi
   fi
   grep -qE 'Cannot find (module|package)' "$LOG" && rm -f node_modules/.kruzzy-hash && touch node_modules/.kruzzy-ulang 2>/dev/null
@@ -269,7 +291,7 @@ gagal() {  # $1=judul $2=exit code
   printf "${Y}Keterangan :${N} %s\n" "$s"
   if [ -n "$f" ] && [ -f "$f" ] && [ -n "$l" ]; then
     printf "\n${C}Tempat error:${N} %s, line %s\n" "$f" "$l"
-    awk -v l="$l" 'NR>=l-2 && NR<=l+2 {printf "%s%4d | %s\033[0m\n", (NR==l?"\033[1;31m>":" "), NR, $0}' "$f"
+    awk -v l="$l" 'NR>=l-2 && NR<=l+2 {printf "%s%5d | %s\033[0m\n", (NR==l?"\033[1;31m>":" "), NR, $0}' "$f"
   else
     echo; tail -n 8 "$LOG"
   fi
