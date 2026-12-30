@@ -80,13 +80,22 @@ hook = """
     useEffect(() => {
         if (!connected || kzStatus !== 'offline' || (terminal as any).kzErr) return;
         (terminal as any).kzOff = true;
-        let info: any = null;
+        let info: any = (terminal as any).kzInfo ?? null;
+        try {
+            info = info ?? JSON.parse(localStorage.getItem('kzInfo') || 'null');
+        } catch (e) {
+            info = null;
+        }
         let tick = 0;
         const draw = () => {
             if (tick % 2 === 0) {
                 fetch('/kruzz-spec.json', { cache: 'no-store' })
                     .then((r) => r.json())
-                    .then((d) => (info = d))
+                    .then((d) => {
+                        info = (terminal as any).kzInfo = d;
+                        localStorage.setItem('kzInfo', JSON.stringify(d));
+                        if ((terminal as any).kzOff) handlePowerChangeEvent(d, false);
+                    })
                     .catch(() => null);
             }
             handlePowerChangeEvent(info, tick++ === 0);
