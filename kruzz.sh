@@ -1,89 +1,11 @@
 #!/bin/bash
 # Kruzzy console
 
-
-# ============================================================
-# BANNER CUSTOM
-# ============================================================
-declare -A FONT=(
-  [A]='01110 10001 11111 10001 10001'
-  [B]='11110 10001 11110 10001 11110'
-  [C]='01111 10000 10000 10000 01111'
-  [D]='11110 10001 10001 10001 11110'
-  [E]='11111 10000 11110 10000 11111'
-  [F]='11111 10000 11110 10000 10000'
-  [G]='01111 10000 10111 10001 01110'
-  [H]='10001 10001 11111 10001 10001'
-  [I]='11111 00100 00100 00100 11111'
-  [J]='00111 00010 00010 10010 01100'
-  [K]='10001 10010 11100 10010 10001'
-  [L]='10000 10000 10000 10000 11111'
-  [M]='10001 11011 10101 10001 10001'
-  [N]='10001 11001 10101 10011 10001'
-  [O]='01110 10001 10001 10001 01110'
-  [P]='11110 10001 11110 10000 10000'
-  [Q]='01110 10001 10101 10010 01101'
-  [R]='11110 10001 11110 10010 10001'
-  [S]='01111 10000 01110 00001 11110'
-  [T]='11111 00100 00100 00100 00100'
-  [U]='10001 10001 10001 10001 01110'
-  [V]='10001 10001 10001 01010 00100'
-  [W]='10001 10001 10101 11011 10001'
-  [X]='10001 01010 00100 01010 10001'
-  [Y]='10001 01010 00100 00100 00100'
-  [Z]='11111 00010 00100 01000 11111'
-  [0]='01110 10011 10101 11001 01110'
-  [1]='00100 01100 00100 00100 01110'
-  [2]='11110 00001 01110 10000 11111'
-  [3]='11110 00001 01110 00001 11110'
-  [4]='10010 10010 11111 00010 00010'
-  [5]='11111 10000 11110 00001 11110'
-  [6]='01111 10000 11110 10001 01110'
-  [7]='11111 00001 00010 00100 00100'
-  [8]='01110 10001 01110 10001 01110'
-  [9]='01110 10001 01111 00001 11110'
-)
-
-tanya_banner() {
-  local simpan="$1" lama t
-  lama=$(cat "$simpan" 2>/dev/null); lama=${lama:-KRUZZY EGG}
-  printf 'Masukkan Teks Untuk Banner : (Enter = %s)\n' "$lama"
-  read -r -t 30 t
-  t=$(printf '%s' "${t:-$lama}" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9 ' | cut -c1-30)
-  TEKS=${t:-$lama}
-  printf '%s\n' "$TEKS" > "$simpan"
-}
-
-besar() {  # $1=satu kata (maks 13 huruf)
-  local kata=${1:0:13} r i line bit
-  for r in 0 1 2 3 4; do
-    line=
-    for ((i=0; i<${#kata}; i++)); do
-      read -ra bit <<<"${FONT[${kata:i:1}]}"
-      line+="${bit[r]} "
-    done
-    line=${line//1/█}
-    printf '%s\n' "${line//0/ }"
-  done
-}
-
-render_banner() {  # warna selang-seling per kata
-  local w n=0 warna
-  for w in $TEKS; do
-    warna=$'\e[1;36m'; ((n++ % 2)) && warna=$'\e[1;35m'
-    besar "$w" | while IFS= read -r l; do printf '%s%s\e[0m\n' "$warna" "$l"; done
-  done
-}
-
-# ============================================================
-# MODE PANEL (jalankan di VPS sebagai root): bash kruzz.sh panel
-# ============================================================
+# Mode panel (jalankan di VPS sebagai root): bash kruzz.sh panel
 if [ "$1" = panel ]; then
-  cd "${PANEL:-/var/www/pterodactyl}" || exit 1
-  tanya_banner /root/.kruzz-banner
-  export KZ_BANNER="$(render_banner)"
+cd "${PANEL:-/var/www/pterodactyl}" || exit 1
 
-  cat > "${SPEC_BIN:-/usr/local/bin/kruzz-spec.py}" <<'PY'
+cat > "${SPEC_BIN:-/usr/local/bin/kruzz-spec.py}" <<'PY'
 #!/usr/bin/env python3
 import json, os, subprocess, time
 out = os.environ.get('SPEC_OUT', '/var/www/pterodactyl/public/kruzz-spec.json')
@@ -114,7 +36,7 @@ while True:
     if os.environ.get('SPEC_ONCE'): break
 PY
 
-  python3 - <<'PY' || exit 1
+python3 - <<'PY' || exit 1
 import re, shutil, os
 p = 'resources/scripts/components/server/console/Console.tsx'
 s = open(p).read()
@@ -156,7 +78,7 @@ hook = """
     const kzStatus = ServerContext.useStoreState((state) => state.status.value);
 
     useEffect(() => {
-        if (!connected || kzStatus !== 'offline' || (terminal as any).kzLog) return;
+        if (!connected || kzStatus !== 'offline' || (terminal as any).kzErr) return;
         (terminal as any).kzOff = true;
         let info: any = (terminal as any).kzInfo ?? null;
         try {
@@ -166,7 +88,6 @@ hook = """
         }
         let tick = 0;
         const draw = () => {
-            if ((terminal as any).kzLog) return;
             if (tick % 2 === 0) {
                 fetch('/kruzz-spec.json', { cache: 'no-store' })
                     .then((r) => r.json())
@@ -187,17 +108,12 @@ hook = """
         };
     }, [connected, kzStatus]);
 """
-import json
-art = ''.join('            %s,\n' % json.dumps(l) for l in os.environ['KZ_BANNER'].split('\n'))
-i = draw.index('        const lines = [\n') + len('        const lines = [\n')
-j = draw.index("            '',\n            `${c}╭─")
-draw = draw[:i] + art + draw[j:]
 s, a = re.subn(r'(?ms)^    const handlePowerChangeEvent = .*?(?=^    const handleCommandKeyDown)', lambda m: draw, s)
 s = re.sub(r'(?s)\n    const kzStatus = .*?\}, \[connected, kzStatus\]\);\n', '', s)
 kz = "kz(line) !== '' && " if 'const kz = ' in s else ''
 new = {
- 'STATUS': "(state: string) => { if (state !== 'offline') (terminal as any).kzOff = false; if (state === 'starting') (terminal as any).kzLog = true; },",
- 'CONSOLE_OUTPUT': "(line: string) => { const t = terminal as any; if (" + kz + "!line.includes('Daemon]:')) { if (t.kzOff) terminal.write('\\r\\n'); t.kzLog = true; t.kzOff = false; handleConsoleOutput(line); } },",
+ 'STATUS': "(state: string) => { if (state !== 'offline') (terminal as any).kzOff = false; if (state === 'starting') (terminal as any).kzErr = false; },",
+ 'CONSOLE_OUTPUT': "(line: string) => { if (line.includes('Kruzzy EGG — ERROR')) (terminal as any).kzErr = true; if (!(terminal as any).kzOff && " + kz + "!line.includes('Daemon]:')) handleConsoleOutput(line); },",
 }
 for k, v in new.items():
     s, n = re.subn(r'(?m)^(\s*\[SocketEvent\.%s\]:).*,[ \t]*$' % k, lambda m: m.group(1) + ' ' + v, s)
@@ -209,9 +125,9 @@ if not os.environ.get('SKIP_BUILD'): shutil.copy(p, '/root/Console.tsx.v7.bak')
 open(p, 'w').write(s)
 print('Patch OK')
 PY
-  [ -n "$SKIP_BUILD" ] && exit 0
+[ -n "$SKIP_BUILD" ] && exit 0
 
-  cat > /etc/systemd/system/kruzz-spec.service <<'UNIT'
+cat > /etc/systemd/system/kruzz-spec.service <<'UNIT'
 [Unit]
 Description=Kruzzy spek VPS
 [Service]
@@ -220,34 +136,67 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 UNIT
-  systemctl daemon-reload && systemctl enable kruzz-spec && systemctl restart kruzz-spec
-  NODE_OPTIONS=--openssl-legacy-provider yarn build:production
-  exit
+systemctl daemon-reload && systemctl enable kruzz-spec && systemctl restart kruzz-spec
+NODE_OPTIONS=--openssl-legacy-provider yarn build:production
+exit
 fi
 
-# ============================================================
-# MODE EGG
-# ============================================================
+# Mode egg
 cd "${KDIR:-/home/container}" || exit 1
 C='\e[1;36m'; G='\e[1;32m'; R='\e[1;31m'; Y='\e[1;33m'; N='\e[0m'
 LOG=/tmp/kruzzy.log
 trap ':' INT
 export FORCE_COLOR=1 npm_config_color=always
 
-# ============================================================
-# TAMPILAN
-# ============================================================
-banner() {  # tanpa teks: layar tidak dihapus, banner dari panel tetap tampil
-  [ -n "$TEKS" ] || return 0
+BFILE=.kruzzy-banner
+if [ -z "$BANNER" ] && [ -s "$BFILE" ]; then BANNER=$(head -n1 "$BFILE"); fi
+if [ -z "$BANNER" ]; then
+  printf "${Y}Masukkan Teks Untuk Banner : ${N}\n"
+  read -r -t 30 BANNER
+  BANNER=${BANNER:-KRUZZY EGG}
+  printf '%s\n' "$BANNER" > "$BFILE"
+fi
+
+declare -A FONT=(
+ [A]="14 17 31 17 17" [B]="30 17 30 17 30" [C]="15 16 16 16 15" [D]="30 17 17 17 30" [E]="31 16 30 16 31"
+ [F]="31 16 30 16 16" [G]="15 16 19 17 15" [H]="17 17 31 17 17" [I]="31 4 4 4 31" [J]="7 2 2 18 12"
+ [K]="17 18 28 18 17" [L]="16 16 16 16 31" [M]="17 27 21 17 17" [N]="17 25 21 19 17" [O]="14 17 17 17 14"
+ [P]="30 17 30 16 16" [Q]="14 17 21 18 13" [R]="30 17 30 18 17" [S]="15 16 14 1 30" [T]="31 4 4 4 4"
+ [U]="17 17 17 17 14" [V]="17 17 17 10 4" [W]="17 17 21 27 17" [X]="17 10 4 10 17" [Y]="17 10 4 4 4"
+ [Z]="31 2 4 8 31" [0]="14 19 21 25 14" [1]="4 12 4 4 14" [2]="14 17 6 8 31" [3]="30 1 14 1 30"
+ [4]="18 18 31 2 2" [5]="31 16 30 1 30" [6]="14 16 30 17 14" [7]="31 1 2 4 4" [8]="14 17 14 17 14" [9]="14 17 15 1 14"
+)
+
+kata() {  # $1=kata $2=warna
+  local w=${1^^} r i b c out rows
+  w=${w:0:10}
+  for r in 0 1 2 3 4; do
+    out=
+    for ((i=0; i<${#w}; i++)); do
+      c=${w:i:1}
+      [[ $c == [A-Z0-9] ]] || continue
+      rows=(${FONT[$c]})
+      for b in 16 8 4 2 1; do
+        (( rows[r] & b )) && out+='█' || out+=' '
+      done
+      out+=' '
+    done
+    printf "$2%s${N}\n" "$out"
+  done
+}
+
+banner() {
+  local w warna=$C
   printf '\e[2J\e[3J\e[H'
-  render_banner
+  for w in $(echo "$BANNER" | cut -d' ' -f1-2); do
+    kata "$w" "$warna"
+    warna='\e[1;35m'
+  done
   echo
 }
 
 row() { printf "${C}│${N} %-7s %s\n" "$1" "$2"; }
 
-# pas Start tidak bertanya; teks opsional dari variabel BANNER_TEXT atau file banner.txt
-TEKS=$(printf '%s' "${BANNER_TEXT:-$(cat banner.txt 2>/dev/null)}" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9 ' | cut -c1-30)
 banner
 printf "${C}╭─ ⚡ KRUZZY EGG ─────${N}\n"
 row OS "$(. /etc/os-release; echo "$PRETTY_NAME")"
@@ -261,19 +210,14 @@ row Alamat "${SERVER_IP:-?}:${SERVER_PORT:-?}"
 row Node "$(node -v 2>/dev/null)"
 printf "${C}╰─────────────────────${N}\n\n"
 
-# ============================================================
-# PENANGANAN ERROR
-# ============================================================
-cari_kurung() {  # $1=file, hasil: "baris_pembuka karakter baris_sisip"
+cari_kurung() {  # $1=file, hasil: "baris karakter" dari pembuka yang belum ditutup
   cat > /tmp/cek.js <<'JS'
-const vm = require('vm');
 const s = require('fs').readFileSync(process.argv[2], 'utf8');
 const lines = s.split('\n');
 const indent = (n) => lines[n - 1].match(/^[ \t]*/)[0].length;
 const pair = { '}': '{', ')': '(', ']': '[' };
-const close = { '{': '}', '(': ')', '[': ']' };
-const stack = [], cand = [];
-let line = 1, prev = '', seen = 0, broken = false;
+const stack = [];
+let line = 1, prev = '', suspect = null;
 const skip = (to) => { for (; i < to; i++) if (s[i] === '\n') line++; };
 let i = 0;
 function template() {
@@ -286,15 +230,6 @@ function template() {
 }
 while (i < s.length) {
     const c = s[i];
-    // baris baru sejajar/lebih kiri dari pembuka = blok itu harusnya sudah ditutup
-    if (!/\s/.test(c) && line !== seen) {
-        seen = line;
-        const top = stack[stack.length - 1];
-        const t = lines[line - 1].trim();
-        if (top && !top.tpl && line > top.line && indent(line) <= indent(top.line) &&
-            !/^([})\]\.\?:+|&{\[(]|\/\/|\/\*|\*|case\b|default\b)/.test(t))
-            cand.push({ c: top.c, open: top.line, at: line });
-    }
     if (c === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; continue; }
     if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); skip(e < 0 ? s.length : e + 2); continue; }
     if (c === '"' || c === "'") {
@@ -316,34 +251,25 @@ while (i < s.length) {
     if ('{(['.includes(c)) stack.push({ c, line });
     else if (pair[c]) {
         const top = stack[stack.length - 1];
-        if (!top || top.c !== pair[c]) { broken = true; if (top) cand.push({ c: top.c, open: top.line, at: line }); break; }
+        if (!top || top.c !== pair[c]) { suspect = suspect || top; break; }
         stack.pop();
         if (top.tpl) { i++; template(); continue; }
-        if (lines[line - 1].trim().startsWith(c) && indent(line) < indent(top.line))
-            cand.push({ c: top.c, open: top.line, at: line });
+        const firstOnLine = lines[line - 1].trim().startsWith(c);
+        if (!suspect && firstOnLine && indent(line) < indent(top.line)) suspect = top;
     }
     if (c === '\n') line++;
     else if (!/\s/.test(c)) prev = c;
     i++;
 }
-if (stack.length || broken) {
-    // pilih kandidat pertama yang bikin kodenya valid kalau kurungnya ditambahkan
-    const valid = (k) => {
-        const copy = lines.slice();
-        copy.splice(k.at - 1, 0, close[k.c]);
-        try { vm.compileFunction(copy.join('\n').replace(/^#!.*/, '')); return true; } catch (e) { return false; }
-    };
-    const last = stack[stack.length - 1];
-    const hit = cand.slice(0, 60).find(valid) || cand[0] || (last && { c: last.c, open: last.line, at: lines.length });
-    if (hit) console.log(`${hit.open} ${hit.c} ${hit.at}`);
-}
+const hit = suspect || stack[stack.length - 1];
+if (hit) console.log(hit.line, hit.c);
 JS
   node /tmp/cek.js "$1" 2>/dev/null
 }
 
 gagal() {  # $1=judul $2=exit code
   sed -i 's/\x1b\[[0-9;]*m//g' "$LOG"
-  local err loc f= l= s m o k at
+  local err loc f= l= s m
   err=$(grep -m1 -E '^([A-Za-z]*Error\b|npm (ERR!|error) code)' "$LOG")
   if grep -q EJSONPARSE "$LOG"; then
     f=package.json
@@ -367,13 +293,11 @@ gagal() {  # $1=judul $2=exit code
   elif grep -qE 'heap out of memory' "$LOG" || [ "$2" = 137 ]; then s="RAM kurang."
   else s="Baca pesan error di bawah."; fi
 
-  if grep -qE "Unexpected (end of input|token)|missing \)" "$LOG" && [ -f "$f" ]; then
+  if grep -q 'Unexpected end of input' "$LOG" && [ -f "$f" ]; then
     m=$(cari_kurung "$f")
     if [ -n "$m" ]; then
-      read -r o k at <<<"$m"
-      l=$at
-      case $k in '{') m='}' ;; '(') m=')' ;; *) m=']' ;; esac
-      s="'$k' di baris $o belum ditutup. Tambahin '$m' sebelum baris $at (perkiraan)."
+      l=${m% *}
+      s="Ada '${m#* }' yang belum ditutup. Cek blok yang dibuka di baris $l (perkiraan)."
     fi
   fi
   grep -qE 'Cannot find (module|package)' "$LOG" && rm -f node_modules/.kruzzy-hash && touch node_modules/.kruzzy-ulang 2>/dev/null
@@ -385,7 +309,7 @@ gagal() {  # $1=judul $2=exit code
   printf "${Y}Keterangan :${N} %s\n" "$s"
   if [ -n "$f" ] && [ -f "$f" ] && [ -n "$l" ]; then
     printf "\n${C}Tempat error:${N} %s, line %s\n" "$f" "$l"
-    awk -v l="$l" 'NR>=l-2 && NR<=l+2 {printf "%s%5d | %s\033[0m\n", (NR==l?"\033[1;31m>":" "), NR, $0}' "$f"
+    awk -v l="$l" 'NR>=l-2 && NR<=l+2 {printf "%s%4d | %s\033[0m\n", (NR==l?"\033[1;31m>":" "), NR, $0}' "$f"
   else
     echo; tail -n 8 "$LOG"
   fi
@@ -393,9 +317,6 @@ gagal() {  # $1=judul $2=exit code
   exit "$2"
 }
 
-# ============================================================
-# INSTALL MODULE
-# ============================================================
 bar() {  # $1=persen $2=detik
   local i b=
   for ((i=10; i<=100; i+=10)); do [ "$i" -le "$1" ] && b+='▰' || b+='▱'; done
@@ -410,33 +331,48 @@ cek_json() {
   gagal "Cek package.json" 1
 }
 
-cek_dobel() {  # peringatan kalau ada function/variabel kembar di satu file
+cek_dobel() {
   cat > /tmp/dobel.js <<'JS'
 const fs = require('fs');
-let ada = false;
-for (const f of process.argv.slice(2)) {
-    const s = fs.readFileSync(f, 'utf8').replace(
-        /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\/(?<=[(,=:\[!&|?;{}][ \t]{0,8}\/)(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\/\\\n])+\//g,
-        (m) => m.replace(/[^\n]/g, '_'));
-    const re = /[{}()\[\]]|\b(function\b\s*\*?|var\b|let\b|const\b|class\b)\s*([A-Za-z_$][\w$]*)/g;
-    const seen = new Map();
-    let depth = 0, m;
-    while ((m = re.exec(s))) {
-        if (!m[1]) { depth += '{(['.includes(m[0]) ? 1 : -1; continue; }
-        if (depth !== 0 || !/(^|[;}\n])\s*(export\s+(default\s+)?)?(async\s+)?$/.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
-        const line = s.slice(0, m.index).split('\n').length;
-        if (seen.has(m[2])) { ada = true; console.log(`${f}: '${m[2]}' dibuat 2 kali (baris ${seen.get(m[2])} dan ${line})`); }
-        else seen.set(m[2], line);
+const path = require('path');
+const files = [];
+(function walk(dir) {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (d.name === 'node_modules' || d.name.startsWith('.')) continue;
+        const p = path.join(dir, d.name);
+        if (d.isDirectory()) walk(p);
+        else if (/\.c?js$/.test(d.name)) files.push(p);
     }
+})('.');
+let found = false;
+for (const f of files) {
+    // buang komentar dan string supaya kurung di dalamnya tidak dihitung
+    const code = fs.readFileSync(f, 'utf8').replace(
+        /\/\*[\s\S]*?\*\/|\/\/.*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`/g,
+        (m) => m.replace(/[^\n]/g, ' '));
+    const seen = new Map();
+    let depth = 0;
+    code.split('\n').forEach((text, i) => {
+        const m = depth === 0 && text.match(/^(?:export\s+)?(?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/);
+        if (m) {
+            if (seen.has(m[1])) {
+                found = true;
+                console.log(`Nama file  : ${f}\nDobel      : ${m[1]}\nBaris      : ${seen.get(m[1])} dan ${i + 1}\n`);
+            } else seen.set(m[1], i + 1);
+        }
+        depth += (text.match(/\{/g) || []).length - (text.match(/\}/g) || []).length;
+    });
 }
-process.exit(ada ? 3 : 0);
+process.exit(found ? 3 : 0);
 JS
-  local files hasil
-  mapfile -t files < <(find . \( -name node_modules -o -name '.?*' -o -name dist -o -name build -o -name session -o -name sessions \) -prune -o -type f \( -name '*.js' -o -name '*.cjs' -o -name '*.mjs' \) -size -200k -print)
-  [ ${#files[@]} -eq 0 ] && return 0
-  hasil=$(timeout 8 node /tmp/dobel.js "${files[@]}" 2>/dev/null)
-  [ $? -eq 3 ] || return 0
-  printf "\n${Y}⚠ PERINGATAN (ini bukan error)${N}\n%s\nHapus atau ganti nama salah satunya, lalu Start lagi.\n" "$hasil"
+  local out rc
+  out=$(node /tmp/dobel.js 2>/dev/null); rc=$?
+  [ "$rc" = 3 ] || return 0
+  banner
+  # teks tersembunyi: penanda supaya panel tidak menimpa layar ini saat offline
+  printf '\e[8mKruzzy EGG — ERROR\e[0m\n'
+  printf "${Y}⚠ Kruzzy EGG — PERINGATAN${N} (bukan error)\n\n%s\n\n" "$out"
+  printf "${Y}Keterangan :${N} hapus atau ganti nama salah satu, lalu Start lagi.\n"
   exit 0
 }
 
@@ -458,32 +394,29 @@ perlu_install() {
   [ "$(hash_pkg)" != "$(cat node_modules/.kruzzy-hash)" ]
 }
 
-# ============================================================
-# JALANKAN SERVER
-# ============================================================
 printf -- "- ${C}[1/4]${N} Cek package.json & node_modules\n"
 cek_json
 cek_dobel
 if perlu_install; then
-  printf -- "- ${C}[2/4]${N} Install module\n"
-  bar 0 0
-  t=$SECONDS p=0
-  pasang >"$LOG" 2>&1 &
-  pid=$!
-  trap 'kill $pid 2>/dev/null' INT
-  while kill -0 $pid 2>/dev/null; do
+printf -- "- ${C}[2/4]${N} Install module\n"
+bar 0 0
+t=$SECONDS p=0
+pasang >"$LOG" 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null' INT
+while kill -0 $pid 2>/dev/null; do
   sleep 1
   p=$(( p + (95 - p) / 8 + 1 )); [ $p -gt 95 ] && p=95
   printf '\e[1A\e[2K'; bar $p $((SECONDS-t))
-  done
-  wait $pid; rc=$?
-  trap ':' INT
-  [ "$rc" = 0 ] || gagal "Install module" "$rc"
-  printf "\e[1A\e[2K- ${C}[3/4]${N} Module terpasang %ss\n" $((SECONDS-t))
-  rm -f node_modules/.kruzzy-ulang
+done
+wait $pid; rc=$?
+trap ':' INT
+[ "$rc" = 0 ] || gagal "Install module" "$rc"
+printf "\e[1A\e[2K- ${C}[3/4]${N} Module terpasang %ss\n" $((SECONDS-t))
+rm -f node_modules/.kruzzy-ulang
 else
-  printf -- "- ${C}[2/4]${N} Module sudah ada\n"
-  printf -- "- ${C}[3/4]${N} Install dilewati\n"
+printf -- "- ${C}[2/4]${N} Module sudah ada\n"
+printf -- "- ${C}[3/4]${N} Install dilewati\n"
 fi
 [ -d node_modules ] && hash_pkg > node_modules/.kruzzy-hash
 printf -- "- ${C}[4/4]${N} ${G}Server running${N}\n"
