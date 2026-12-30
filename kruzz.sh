@@ -94,6 +94,19 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
         const c = '\u001b[1;36m';
         const n = '\u001b[0m';
         const row = (k: string, v: any) => `${c}│${n} ${k.padEnd(7)} ${v ?? '...'}`;
+        // kilau ungu obsidian yang bergeser
+        const phase = Date.now() / 300;
+        const shine = (text: string, y: number) =>
+            text
+                .replace(/\u001b\[[0-9;]*m/g, '')
+                .split('')
+                .map((ch, x) => {
+                    if (ch === ' ') return ch;
+                    const w = Math.pow((Math.sin((x + y * 2) / 4 - phase) + 1) / 2, 2);
+                    const mix = (a: number, b: number) => Math.round(a + (b - a) * w);
+                    return `\u001b[38;2;${mix(88, 216)};${mix(48, 190)};${mix(170, 255)}m${ch}`;
+                })
+                .join('') + '\u001b[0m';
         const lines = [
             ...(info?.banner ?? [
             `${c}█   █ ████  █   █ █████ █████ █   █`,
@@ -106,7 +119,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
             '████  █  ██ █  ██',
             '█     █   █ █   █',
             `█████  ███   ███ ${n}`,
-            ]),
+            ]).map(shine),
             '',
             `${c}╭─ ⚡ KRUZZY EGG ─────${n}`,
             row('OS', info?.os),
@@ -140,7 +153,7 @@ hook = """
         }
         let tick = 0;
         const draw = () => {
-            if (tick % 2 === 0) {
+            if (tick % 14 === 0) {
                 fetch('/kruzz-spec.json', { cache: 'no-store' })
                     .then((r) => r.json())
                     .then((d) => {
@@ -153,7 +166,7 @@ hook = """
             handlePowerChangeEvent(info, tick++ === 0);
         };
         draw();
-        const id = setInterval(draw, 1000);
+        const id = setInterval(draw, 150);
         return () => {
             clearInterval(id);
             (terminal as any).kzOff = false;
