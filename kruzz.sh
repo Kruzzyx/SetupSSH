@@ -39,7 +39,7 @@ fi
 # Mode egg
 cd "${KDIR:-/home/container}" || exit 1
 C='\e[1;36m'; G='\e[1;32m'; R='\e[1;31m'; Y='\e[1;33m'; N='\e[0m'
-LOG=.kruzzy.log
+LOG=/tmp/kruzzy.log
 trap ':' INT
 export FORCE_COLOR=1 npm_config_color=always
 
@@ -106,13 +106,28 @@ gagal() {  # $1=judul $2=exit code
   exit "$2"
 }
 
+bar() {  # $1=persen
+  local i b=
+  for ((i=10; i<=100; i+=10)); do [ "$i" -le "$1" ] && b+='▓' || b+='░'; done
+  printf "\e[1A\e[2K${G}%s${N} %3d%%\n" "$b" "$1"
+}
+
 step() {  # $1=nama, sisanya perintah
   local nama=$1; shift
-  local t=$SECONDS
-  printf "${Y}➜ %s...${N}\n" "$nama"
-  "$@" 2>&1 | tee -i "$LOG"
-  local rc=${PIPESTATUS[0]}
+  local t=$SECONDS p=0 pid rc
+  printf "${Y}➜ %s...${N}\n\n" "$nama"
+  "$@" >"$LOG" 2>&1 &
+  pid=$!
+  trap 'kill $pid 2>/dev/null' INT
+  while kill -0 $pid 2>/dev/null; do
+    bar $p
+    p=$(( p + (95 - p) / 8 + 1 )); [ $p -gt 95 ] && p=95
+    sleep 1
+  done
+  wait $pid; rc=$?
+  trap ':' INT
   [ "$rc" = 0 ] || gagal "$nama" "$rc"
+  bar 100
   printf "${G}✔ %s $((SECONDS-t))s${N}\n" "$nama"
 }
 
