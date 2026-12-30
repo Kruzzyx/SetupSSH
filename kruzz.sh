@@ -54,8 +54,8 @@ tanya_banner() {
   printf '%s\n' "$TEKS" > "$simpan"
 }
 
-besar() {  # $1=satu kata (maks 10 huruf)
-  local kata=${1:0:10} r i line bit
+besar() {  # $1=satu kata (maks 13 huruf)
+  local kata=${1:0:13} r i line bit
   for r in 0 1 2 3 4; do
     line=
     for ((i=0; i<${#kata}; i++)); do
@@ -236,7 +236,8 @@ export FORCE_COLOR=1 npm_config_color=always
 # ============================================================
 # TAMPILAN
 # ============================================================
-banner() {
+banner() {  # tanpa teks: layar tidak dihapus, banner dari panel tetap tampil
+  [ -n "$TEKS" ] || return 0
   printf '\e[2J\e[3J\e[H'
   render_banner
   echo
@@ -244,7 +245,8 @@ banner() {
 
 row() { printf "${C}│${N} %-7s %s\n" "$1" "$2"; }
 
-tanya_banner .kruzz-banner
+# pas Start tidak bertanya; teks opsional dari variabel BANNER_TEXT atau file banner.txt
+TEKS=$(printf '%s' "${BANNER_TEXT:-$(cat banner.txt 2>/dev/null)}" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9 ' | cut -c1-30)
 banner
 printf "${C}╭─ ⚡ KRUZZY EGG ─────${N}\n"
 row OS "$(. /etc/os-release; echo "$PRETTY_NAME")"
