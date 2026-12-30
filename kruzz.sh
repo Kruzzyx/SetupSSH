@@ -106,37 +106,46 @@ gagal() {  # $1=judul $2=exit code
   exit "$2"
 }
 
-bar() {  # $1=persen
+bar() {  # $1=persen $2=detik
   local i b=
-  for ((i=10; i<=100; i+=10)); do [ "$i" -le "$1" ] && b+='▓' || b+='░'; done
-  printf "\e[1A\e[2K${G}%s${N} %3d%%\n" "$b" "$1"
+  for ((i=10; i<=100; i+=10)); do [ "$i" -le "$1" ] && b+='▰' || b+='▱'; done
+  printf "${G}%s${N} %3d%% · %ss\n" "$b" "$1" "$2"
 }
 
-step() {  # $1=nama, sisanya perintah
-  local nama=$1; shift
-  local t=$SECONDS p=0 pid rc
-  printf "${Y}➜ %s...${N}\n\n" "$nama"
-  "$@" >"$LOG" 2>&1 &
-  pid=$!
-  trap 'kill $pid 2>/dev/null' INT
-  while kill -0 $pid 2>/dev/null; do
-    bar $p
-    p=$(( p + (95 - p) / 8 + 1 )); [ $p -gt 95 ] && p=95
-    sleep 1
-  done
-  wait $pid; rc=$?
-  trap ':' INT
-  [ "$rc" = 0 ] || gagal "$nama" "$rc"
-  bar 100
-  printf "${G}✔ %s $((SECONDS-t))s${N}\n" "$nama"
+cek_json() {
+  [ -f package.json ] || return 0
+  local e
+  e=$(node -e 'try{JSON.parse(require("fs").readFileSync("package.json","utf8"))}catch(x){console.log(x.message);process.exit(1)}') && return 0
+  printf 'npm error code EJSONPARSE\n%s\n' "$e" > "$LOG"
+  gagal "Cek package.json" 1
 }
 
-[ -d .git ] && [ "$AUTO_UPDATE" = 1 ] && step "Cek update" git pull
-[ -n "$UNNODE_PACKAGES" ] && step "Hapus package" npm uninstall $UNNODE_PACKAGES
-[ -n "$NODE_PACKAGES" ] && step "Package tambahan" npm install $NODE_PACKAGES $NPM_FLAGS
-[ -f package.json ] && step "Pasang module" npm install $NPM_FLAGS
+pasang() {
+  if [ -d .git ] && [ "$AUTO_UPDATE" = 1 ]; then git pull || return; fi
+  if [ -n "$UNNODE_PACKAGES" ]; then npm uninstall $UNNODE_PACKAGES || return; fi
+  if [ -n "$NODE_PACKAGES" ]; then npm install $NODE_PACKAGES $NPM_FLAGS || return; fi
+  if [ -f package.json ]; then npm install $NPM_FLAGS || return; fi
+}
 
-printf "\n${G}● Server running${N}\n"
+printf -- "- ${C}[1/4]${N} Cek package.json\n"
+cek_json
+printf -- "- ${C}[2/4]${N} Install module\n"
+bar 0 0
+t=$SECONDS p=0
+pasang >"$LOG" 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null' INT
+while kill -0 $pid 2>/dev/null; do
+  sleep 1
+  p=$(( p + (95 - p) / 8 + 1 )); [ $p -gt 95 ] && p=95
+  printf '\e[1A\e[2K'; bar $p $((SECONDS-t))
+done
+wait $pid; rc=$?
+trap ':' INT
+[ "$rc" = 0 ] || gagal "Install module" "$rc"
+printf "\e[1A\e[2K- ${C}[3/4]${N} Module terpasang %ss\n" $((SECONDS-t))
+printf -- "- ${C}[4/4]${N} ${G}Server running${N}\n"
+bar 100 $SECONDS
 ${CMD_RUN:-npm start} 2>&1 | tee -i "$LOG"
 rc=${PIPESTATUS[0]}
 case $rc in
