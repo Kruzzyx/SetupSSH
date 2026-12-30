@@ -1,6 +1,53 @@
 #!/bin/bash
 # Kruzzy console
 
+C='\e[1;36m'; N='\e[0m'
+declare -A FONT=(
+ [A]="14 17 31 17 17" [B]="30 17 30 17 30" [C]="15 16 16 16 15" [D]="30 17 17 17 30" [E]="31 16 30 16 31"
+ [F]="31 16 30 16 16" [G]="15 16 19 17 15" [H]="17 17 31 17 17" [I]="31 4 4 4 31" [J]="7 2 2 18 12"
+ [K]="17 18 28 18 17" [L]="16 16 16 16 31" [M]="17 27 21 17 17" [N]="17 25 21 19 17" [O]="14 17 17 17 14"
+ [P]="30 17 30 16 16" [Q]="14 17 21 18 13" [R]="30 17 30 18 17" [S]="15 16 14 1 30" [T]="31 4 4 4 4"
+ [U]="17 17 17 17 14" [V]="17 17 17 10 4" [W]="17 17 21 27 17" [X]="17 10 4 10 17" [Y]="17 10 4 4 4"
+ [Z]="31 2 4 8 31" [0]="14 19 21 25 14" [1]="4 12 4 4 14" [2]="14 17 6 8 31" [3]="30 1 14 1 30"
+ [4]="18 18 31 2 2" [5]="31 16 30 1 30" [6]="14 16 30 17 14" [7]="31 1 2 4 4" [8]="14 17 14 17 14" [9]="14 17 15 1 14"
+)
+
+kata() {  # $1=kata $2=warna
+  local w=${1^^} r i b c out rows
+  w=${w:0:10}
+  for r in 0 1 2 3 4; do
+    out=
+    for ((i=0; i<${#w}; i++)); do
+      c=${w:i:1}
+      [[ $c == [A-Z0-9] ]] || continue
+      rows=(${FONT[$c]})
+      for b in 16 8 4 2 1; do
+        (( rows[r] & b )) && out+='█' || out+=' '
+      done
+      out+=' '
+    done
+    printf "$2%s${N}\n" "$out"
+  done
+}
+
+tulis_banner() {  # $1=teks, maksimal 2 kata
+  local w warna=$C
+  for w in $(echo "$1" | cut -d' ' -f1-2); do
+    kata "$w" "$warna"
+    warna='\e[1;35m'
+  done
+}
+
+# Ganti banner (di VPS): bash kruzz.sh banner
+if [ "$1" = banner ] || [ "$1" = panel ]; then
+  BOUT=${BOUT:-${PANEL:-/var/www/pterodactyl}/public/kruzz-banner.txt}
+  read -r -p "Masukkan Teks Untuk Banner : " teks
+  if [ -n "$teks" ] || [ ! -s "$BOUT" ]; then
+    tulis_banner "${teks:-KRUZZY EGG}" > "$BOUT" && chmod 644 "$BOUT" && echo "Banner disimpan"
+  fi
+  [ "$1" = banner ] && exit
+fi
+
 # Mode panel (jalankan di VPS sebagai root): bash kruzz.sh panel
 if [ "$1" = panel ]; then
 cd "${PANEL:-/var/www/pterodactyl}" || exit 1
@@ -24,7 +71,10 @@ while True:
     t1, i1 = cpu()
     mem = {l.split(':')[0]: int(l.split()[1]) for l in open('/proc/meminfo')}
     up = int(float(open('/proc/uptime').read().split()[0]))
-    data = dict(os=os_name, cpu=model, core=os.cpu_count(), node=node,
+    banner = None
+    try: banner = open(os.path.join(os.path.dirname(out), 'kruzz-banner.txt'), encoding='utf-8').read().rstrip().split('\n')
+    except Exception: pass
+    data = dict(banner=banner, os=os_name, cpu=model, core=os.cpu_count(), node=node,
         load=round(100 * (1 - (i1 - i0) / max(t1 - t0, 1))),
         used=round((mem['MemTotal'] - mem['MemAvailable']) / 1048576, 1),
         total=round(mem['MemTotal'] / 1048576, 1),
@@ -45,6 +95,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
         const n = '\u001b[0m';
         const row = (k: string, v: any) => `${c}│${n} ${k.padEnd(7)} ${v ?? '...'}`;
         const lines = [
+            ...(info?.banner ?? [
             `${c}█   █ ████  █   █ █████ █████ █   █`,
             '█  █  █   █ █   █    █     █   █ █ ',
             '███   ████  █   █   █     █     █  ',
@@ -55,6 +106,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
             '████  █  ██ █  ██',
             '█     █   █ █   █',
             `█████  ███   ███ ${n}`,
+            ]),
             '',
             `${c}╭─ ⚡ KRUZZY EGG ─────${n}`,
             row('OS', info?.os),
@@ -148,51 +200,12 @@ LOG=/tmp/kruzzy.log
 trap ':' INT
 export FORCE_COLOR=1 npm_config_color=always
 
-BFILE=.kruzzy-banner
-if [ -z "$BANNER" ] && [ -s "$BFILE" ]; then BANNER=$(head -n1 "$BFILE"); fi
-if [ -z "$BANNER" ]; then
-  printf "${Y}Masukkan Teks Untuk Banner : ${N}\n"
-  read -r -t 30 BANNER
-  BANNER=${BANNER:-KRUZZY EGG}
-  printf '%s\n' "$BANNER" > "$BFILE"
-fi
-
-declare -A FONT=(
- [A]="14 17 31 17 17" [B]="30 17 30 17 30" [C]="15 16 16 16 15" [D]="30 17 17 17 30" [E]="31 16 30 16 31"
- [F]="31 16 30 16 16" [G]="15 16 19 17 15" [H]="17 17 31 17 17" [I]="31 4 4 4 31" [J]="7 2 2 18 12"
- [K]="17 18 28 18 17" [L]="16 16 16 16 31" [M]="17 27 21 17 17" [N]="17 25 21 19 17" [O]="14 17 17 17 14"
- [P]="30 17 30 16 16" [Q]="14 17 21 18 13" [R]="30 17 30 18 17" [S]="15 16 14 1 30" [T]="31 4 4 4 4"
- [U]="17 17 17 17 14" [V]="17 17 17 10 4" [W]="17 17 21 27 17" [X]="17 10 4 10 17" [Y]="17 10 4 4 4"
- [Z]="31 2 4 8 31" [0]="14 19 21 25 14" [1]="4 12 4 4 14" [2]="14 17 6 8 31" [3]="30 1 14 1 30"
- [4]="18 18 31 2 2" [5]="31 16 30 1 30" [6]="14 16 30 17 14" [7]="31 1 2 4 4" [8]="14 17 14 17 14" [9]="14 17 15 1 14"
-)
-
-kata() {  # $1=kata $2=warna
-  local w=${1^^} r i b c out rows
-  w=${w:0:10}
-  for r in 0 1 2 3 4; do
-    out=
-    for ((i=0; i<${#w}; i++)); do
-      c=${w:i:1}
-      [[ $c == [A-Z0-9] ]] || continue
-      rows=(${FONT[$c]})
-      for b in 16 8 4 2 1; do
-        (( rows[r] & b )) && out+='█' || out+=' '
-      done
-      out+=' '
-    done
-    printf "$2%s${N}\n" "$out"
-  done
-}
+BANNER_URL=${BANNER_URL:-https://api.kruzzy-google.my.id/kruzz-banner.txt}
+BART=$(curl -fsS -m 5 "$BANNER_URL" 2>/dev/null)
+[[ $BART == $'\e'* ]] || BART=$(tulis_banner "KRUZZY EGG")
 
 banner() {
-  local w warna=$C
-  printf '\e[2J\e[3J\e[H'
-  for w in $(echo "$BANNER" | cut -d' ' -f1-2); do
-    kata "$w" "$warna"
-    warna='\e[1;35m'
-  done
-  echo
+  printf '\e[2J\e[3J\e[H%s\n\n' "$BART"
 }
 
 row() { printf "${C}│${N} %-7s %s\n" "$1" "$2"; }
