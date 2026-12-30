@@ -1,5 +1,42 @@
 #!/bin/bash
 # Kruzzy console
+
+# Mode panel (jalankan di VPS): bash kruzz.sh panel
+if [ "$1" = panel ]; then
+cd "${PANEL:-/var/www/pterodactyl}" || exit 1
+python3 - <<'PY' || exit 1
+import re, shutil
+p = 'resources/scripts/components/server/console/Console.tsx'
+s = open(p).read()
+new = {
+ 'STATUS': "(state: string) => { if (state === 'starting') (terminal as any).kzErr = false; },",
+ 'CONSOLE_OUTPUT': "(line: string) => { if (line.includes('Kruzzy EGG — ERROR')) (terminal as any).kzErr = true; if (kz(line) !== '' && !line.includes('Daemon]:')) handleConsoleOutput(line); },",
+}
+for k, v in new.items():
+    s, n = re.subn(r'(?m)^(\s*\[SocketEvent\.%s\]:).*,[ \t]*$' % k, lambda m: m.group(1) + ' ' + v, s)
+    if n != 1: raise SystemExit('GAGAL di ' + k + ', file tidak diubah')
+if 'kzStatus' not in s:
+    mark = '\n    return (\n'
+    if s.count(mark) != 1: raise SystemExit('GAGAL: kode beda, file tidak diubah')
+    hook = """
+    const kzStatus = ServerContext.useStoreState((state) => state.status.value);
+
+    useEffect(() => {
+        if (connected && kzStatus === 'offline' && !(terminal as any).kzErr) {
+            handlePowerChangeEvent('offline');
+        }
+    }, [connected, kzStatus]);
+"""
+    s = s.replace(mark, hook + mark)
+shutil.copy(p, '/root/Console.tsx.v6.bak' if not __import__('os').environ.get('SKIP_BUILD') else p + '.bak')
+open(p, 'w').write(s)
+print('OK')
+PY
+[ -n "$SKIP_BUILD" ] || NODE_OPTIONS=--openssl-legacy-provider yarn build:production
+exit
+fi
+
+# Mode egg
 cd "${KDIR:-/home/container}" || exit 1
 C='\e[1;36m'; G='\e[1;32m'; R='\e[1;31m'; Y='\e[1;33m'; N='\e[0m'
 LOG=.kruzzy.log
