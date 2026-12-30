@@ -156,7 +156,7 @@ hook = """
     const kzStatus = ServerContext.useStoreState((state) => state.status.value);
 
     useEffect(() => {
-        if (!connected || kzStatus !== 'offline' || (terminal as any).kzErr) return;
+        if (!connected || kzStatus !== 'offline' || (terminal as any).kzLog) return;
         (terminal as any).kzOff = true;
         let info: any = (terminal as any).kzInfo ?? null;
         try {
@@ -166,6 +166,7 @@ hook = """
         }
         let tick = 0;
         const draw = () => {
+            if ((terminal as any).kzLog) return;
             if (tick % 2 === 0) {
                 fetch('/kruzz-spec.json', { cache: 'no-store' })
                     .then((r) => r.json())
@@ -195,8 +196,8 @@ s, a = re.subn(r'(?ms)^    const handlePowerChangeEvent = .*?(?=^    const handl
 s = re.sub(r'(?s)\n    const kzStatus = .*?\}, \[connected, kzStatus\]\);\n', '', s)
 kz = "kz(line) !== '' && " if 'const kz = ' in s else ''
 new = {
- 'STATUS': "(state: string) => { if (state !== 'offline') (terminal as any).kzOff = false; if (state === 'starting') (terminal as any).kzErr = false; },",
- 'CONSOLE_OUTPUT': "(line: string) => { if (line.includes('Kruzzy EGG — ERROR')) (terminal as any).kzErr = true; if (!(terminal as any).kzOff && " + kz + "!line.includes('Daemon]:')) handleConsoleOutput(line); },",
+ 'STATUS': "(state: string) => { if (state !== 'offline') (terminal as any).kzOff = false; if (state === 'starting') (terminal as any).kzLog = true; },",
+ 'CONSOLE_OUTPUT': "(line: string) => { const t = terminal as any; if (" + kz + "!line.includes('Daemon]:')) { if (t.kzOff) terminal.write('\\r\\n'); t.kzLog = true; t.kzOff = false; handleConsoleOutput(line); } },",
 }
 for k, v in new.items():
     s, n = re.subn(r'(?m)^(\s*\[SocketEvent\.%s\]:).*,[ \t]*$' % k, lambda m: m.group(1) + ' ' + v, s)
