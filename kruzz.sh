@@ -2,49 +2,72 @@
 # Kruzzy console
 
 C='\e[1;36m'; N='\e[0m'
+# huruf kotak gaya Orbitron (lebar 4, tinggi 5)
 declare -A FONT=(
- [A]="14 17 31 17 17" [B]="30 17 30 17 30" [C]="15 16 16 16 15" [D]="30 17 17 17 30" [E]="31 16 30 16 31"
- [F]="31 16 30 16 16" [G]="15 16 19 17 15" [H]="17 17 31 17 17" [I]="31 4 4 4 31" [J]="7 2 2 18 12"
- [K]="17 18 28 18 17" [L]="16 16 16 16 31" [M]="17 27 21 17 17" [N]="17 25 21 19 17" [O]="14 17 17 17 14"
- [P]="30 17 30 16 16" [Q]="14 17 21 18 13" [R]="30 17 30 18 17" [S]="15 16 14 1 30" [T]="31 4 4 4 4"
- [U]="17 17 17 17 14" [V]="17 17 17 10 4" [W]="17 17 21 27 17" [X]="17 10 4 10 17" [Y]="17 10 4 4 4"
- [Z]="31 2 4 8 31" [0]="14 19 21 25 14" [1]="4 12 4 4 14" [2]="14 17 6 8 31" [3]="30 1 14 1 30"
- [4]="18 18 31 2 2" [5]="31 16 30 1 30" [6]="14 16 30 17 14" [7]="31 1 2 4 4" [8]="14 17 14 17 14" [9]="14 17 15 1 14"
+ [A]="15 9 15 9 9" [B]="14 9 14 9 14" [C]="15 8 8 8 15" [D]="14 9 9 9 14" [E]="15 8 14 8 15" [F]="15 8 14 8 8"
+ [G]="15 8 11 9 15" [H]="9 9 15 9 9" [I]="14 4 4 4 14" [J]="3 1 1 9 15" [K]="9 10 12 10 9" [L]="8 8 8 8 15"
+ [M]="9 15 15 9 9" [N]="9 13 11 9 9" [O]="15 9 9 9 15" [P]="15 9 15 8 8" [Q]="15 9 9 11 15" [R]="15 9 15 10 9"
+ [S]="15 8 15 1 15" [T]="15 6 6 6 6" [U]="9 9 9 9 15" [V]="9 9 9 10 4" [W]="9 9 15 15 9" [X]="9 9 6 9 9"
+ [Y]="9 9 15 6 6" [Z]="15 1 6 8 15" [0]="15 11 13 9 15" [1]="6 2 2 2 7" [2]="15 1 15 8 15" [3]="15 1 7 1 15"
+ [4]="9 9 15 1 1" [5]="15 8 15 1 15" [6]="15 8 15 9 15" [7]="15 1 2 4 4" [8]="15 9 15 9 15" [9]="15 9 15 1 15"
+)
+declare -A WARNA=(
+ [merah]="255;60;60" [biru]="60;140;255" [putih]="235;235;235" [ungu]="160;90;255"
+ [hijau]="60;220;130" [kuning]="255;200;40" [pink]="255;90;180" [cyan]="60;220;255"
 )
 
-kata() {  # $1=kata $2=warna
-  local w=${1^^} r i b c out rows
-  w=${w:0:10}
+cetak_baris() {  # $@=kata yang muat dalam satu baris, pakai $RGB
+  local r i b c w out rows
   for r in 0 1 2 3 4; do
     out=
-    for ((i=0; i<${#w}; i++)); do
-      c=${w:i:1}
-      [[ $c == [A-Z0-9] ]] || continue
-      rows=(${FONT[$c]})
-      for b in 16 8 4 2 1; do
-        (( rows[r] & b )) && out+='█' || out+=' '
+    for w in "$@"; do
+      [ -n "$out" ] && out+='   '
+      for ((i=0; i<${#w}; i++)); do
+        c=${w:i:1}
+        rows=(${FONT[$c]})
+        for b in 8 4 2 1; do
+          (( rows[r] & b )) && out+='█' || out+=' '
+        done
+        out+=' '
       done
-      out+=' '
     done
-    printf "$2%s${N}\n" "$out"
+    printf '\e[38;2;%sm%s\e[0m\n' "$RGB" "$out"
   done
 }
 
-tulis_banner() {  # $1=teks, maksimal 2 kata
-  local w warna=$C
-  for w in $(echo "$1" | cut -d' ' -f1-2); do
-    kata "$w" "$warna"
-    warna='\e[1;35m'
+tulis_banner() {  # $1=teks. Kata digabung satu baris selama muat (70 kolom)
+  local w lebar=0 n=0 baris=()
+  for w in ${1^^}; do
+    w=${w//[^A-Z0-9]/}; w=${w:0:14}
+    [ -n "$w" ] || continue
+    n=$(( ${#w} * 5 ))
+    if [ ${#baris[@]} -gt 0 ] && [ $((lebar + 3 + n)) -gt 70 ]; then
+      cetak_baris "${baris[@]}"; echo
+      baris=(); lebar=0
+    fi
+    [ ${#baris[@]} -gt 0 ] && lebar=$((lebar + 3))
+    baris+=("$w"); lebar=$((lebar + n))
   done
+  [ ${#baris[@]} -gt 0 ] && cetak_baris "${baris[@]}"
 }
 
-# Ganti banner (di VPS): bash kruzz.sh banner
+# Ganti banner & warna (di VPS): bash kruzz.sh banner
 if [ "$1" = banner ] || [ "$1" = panel ]; then
-  BOUT=${BOUT:-${PANEL:-/var/www/pterodactyl}/public/kruzz-banner.txt}
+  PUB=${PUB:-${PANEL:-/var/www/pterodactyl}/public}
   read -r -p "Masukkan Teks Untuk Banner : " teks
-  if [ -n "$teks" ] || [ ! -s "$BOUT" ]; then
-    tulis_banner "${teks:-KRUZZY EGG}" > "$BOUT" && chmod 644 "$BOUT" && echo "Banner disimpan"
-  fi
+  read -r -p "Warna (merah/biru/putih/ungu/hijau/kuning/pink/cyan) : " warna
+  teks=${teks:-$(cat "$PUB/kruzz-judul.txt" 2>/dev/null)}
+  teks=${teks:-KRUZZY EGG}
+  teks=${teks^^}
+  warna=${warna,,}
+  RGB=
+  [ -n "$warna" ] && RGB=${WARNA[$warna]}
+  [ -n "$RGB" ] || RGB=$(cat "$PUB/kruzz-warna.txt" 2>/dev/null)
+  RGB=${RGB:-${WARNA[ungu]}}
+  printf '%s\n' "$teks" > "$PUB/kruzz-judul.txt"
+  printf '%s\n' "$RGB" > "$PUB/kruzz-warna.txt"
+  tulis_banner "$teks" > "$PUB/kruzz-banner.txt"
+  chmod 644 "$PUB"/kruzz-{judul,warna,banner}.txt && echo "Banner disimpan"
   [ "$1" = banner ] && exit
 fi
 
@@ -74,7 +97,10 @@ while True:
     banner = None
     try: banner = open(os.path.join(os.path.dirname(out), 'kruzz-banner.txt'), encoding='utf-8').read().rstrip().split('\n')
     except Exception: pass
-    data = dict(banner=banner, os=os_name, cpu=model, core=os.cpu_count(), node=node,
+    def baca(nama):
+        try: return open(os.path.join(os.path.dirname(out), nama), encoding='utf-8').read().strip() or None
+        except Exception: return None
+    data = dict(judul=baca('kruzz-judul.txt'), warna=baca('kruzz-warna.txt'), banner=banner, os=os_name, cpu=model, core=os.cpu_count(), node=node,
         load=round(100 * (1 - (i1 - i0) / max(t1 - t0, 1))),
         used=round((mem['MemTotal'] - mem['MemAvailable']) / 1048576, 1),
         total=round(mem['MemTotal'] / 1048576, 1),
@@ -94,8 +120,9 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
         const c = '\u001b[1;36m';
         const n = '\u001b[0m';
         const row = (k: string, v: any) => `${c}│${n} ${k.padEnd(7)} ${v ?? '...'}`;
-        // kilau ungu obsidian yang bergeser
+        // kilau yang bergeser, warnanya dari VPS
         const phase = Date.now() / 300;
+        const rgb: number[] = String(info?.warna ?? '160;90;255').split(';').map(Number);
         const shine = (text: string, y: number) =>
             text
                 .replace(/\u001b\[[0-9;]*m/g, '')
@@ -104,7 +131,8 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
                     if (ch === ' ') return ch;
                     const w = Math.pow((Math.sin((x + y * 2) / 4 - phase) + 1) / 2, 2);
                     const mix = (a: number, b: number) => Math.round(a + (b - a) * w);
-                    return `\u001b[38;2;${mix(88, 216)};${mix(48, 190)};${mix(170, 255)}m${ch}`;
+                    const color = rgb.map((v) => mix(v * 0.45, v + (255 - v) * 0.6)).join(';');
+                    return `\u001b[38;2;${color}m${ch}`;
                 })
                 .join('') + '\u001b[0m';
         const lines = [
@@ -121,7 +149,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
             `█████  ███   ███ ${n}`,
             ]).map(shine),
             '',
-            `${c}╭─ ⚡ KRUZZY EGG ─────${n}`,
+            shine(`╭─ ⚡ ${info?.judul ?? 'KRUZZY EGG'} ─────`, 11),
             row('OS', info?.os),
             row('CPU', info?.cpu?.slice(0, 28)),
             row('Core', info?.core),
@@ -213,9 +241,13 @@ LOG=/tmp/kruzzy.log
 trap ':' INT
 export FORCE_COLOR=1 npm_config_color=always
 
-BANNER_URL=${BANNER_URL:-https://api.kruzzy-google.my.id/kruzz-banner.txt}
-BART=$(curl -fsS -m 5 "$BANNER_URL" 2>/dev/null)
-[[ $BART == $'\e'* ]] || BART=$(tulis_banner "KRUZZY EGG")
+BASE=${BASE:-https://api.kruzzy-google.my.id}
+BART=$(curl -fsS -m 5 "$BASE/kruzz-banner.txt" 2>/dev/null)
+JUDUL=$(curl -fsS -m 5 "$BASE/kruzz-judul.txt" 2>/dev/null)
+RGB=$(curl -fsS -m 5 "$BASE/kruzz-warna.txt" 2>/dev/null)
+[[ $RGB =~ ^[0-9]+\;[0-9]+\;[0-9]+$ ]] || RGB=${WARNA[ungu]}
+[[ -n $JUDUL && $JUDUL != *'<'* ]] || JUDUL="KRUZZY EGG"
+[[ $BART == $'\e'* ]] || BART=$(tulis_banner "$JUDUL")
 
 banner() {
   printf '\e[2J\e[3J\e[H%s\n\n' "$BART"
@@ -224,7 +256,7 @@ banner() {
 row() { printf "${C}│${N} %-7s %s\n" "$1" "$2"; }
 
 banner
-printf "${C}╭─ ⚡ KRUZZY EGG ─────${N}\n"
+printf '\e[38;2;%sm╭─ ⚡ %s ─────\e[0m\n' "$RGB" "$JUDUL"
 row OS "$(. /etc/os-release; echo "$PRETTY_NAME")"
 row Kernel "$(uname -r)"
 row CPU "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
