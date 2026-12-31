@@ -41,7 +41,7 @@ tulis_banner() {  # $1=teks. Kata digabung satu baris selama muat (70 kolom)
     w=${w//[^A-Z0-9]/}; w=${w:0:14}
     [ -n "$w" ] || continue
     n=$(( ${#w} * 5 ))
-    if [ ${#baris[@]} -gt 0 ] && [ $((lebar + 3 + n)) -gt 70 ]; then
+    if [ ${#baris[@]} -gt 0 ] && [ $((lebar + 3 + n)) -gt 76 ]; then
       cetak_baris "${baris[@]}"; echo
       baris=(); lebar=0
     fi
@@ -119,7 +119,6 @@ s = open(p).read()
 draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
         const c = '\u001b[1;36m';
         const n = '\u001b[0m';
-        const row = (k: string, v: any) => `${c}│${n} ${k.padEnd(7)} ${v ?? '...'}`;
         // kilau yang bergeser, warnanya dari VPS
         const phase = Date.now() / 300;
         const rgb: number[] = String(info?.warna ?? '160;90;255').split(';').map(Number);
@@ -129,12 +128,14 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
                 .split('')
                 .map((ch, x) => {
                     if (ch === ' ') return ch;
-                    const w = Math.pow((Math.sin((x + y * 2) / 4 - phase) + 1) / 2, 2);
+                    const w = Math.pow((Math.sin((x + y * 2) / 7 - phase) + 1) / 2, 1.5);
                     const mix = (a: number, b: number) => Math.round(a + (b - a) * w);
-                    const color = rgb.map((v) => mix(v, v + (255 - v) * 0.5)).join(';');
+                    const color = rgb.map((v) => mix(v, v + (255 - v) * 0.9)).join(';');
                     return `\u001b[38;2;${color}m${ch}`;
                 })
                 .join('') + '\u001b[0m';
+        const box = `\u001b[38;2;${rgb.join(';')}m`;
+        const row = (k: string, v: any) => `${box}│${n} ${k.padEnd(7)} ${v ?? '...'}`;
         const lines = [
             ...(info?.banner ?? [
             `${c}█   █ ████  █   █ █████ █████ █   █`,
@@ -149,7 +150,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
             `█████  ███   ███ ${n}`,
             ]).map(shine),
             '',
-            `${c}╭─ ⚡ ${info?.judul ?? 'KRUZZY EGG'} ─────${n}`,
+            `${box}╭─ ⚡ ${info?.judul ?? 'KRUZZY EGG'} ─────${n}`,
             row('OS', info?.os),
             row('CPU', info?.cpu?.slice(0, 28)),
             row('Core', info?.core),
@@ -158,7 +159,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
             row('Node', info?.node),
             row('Uptime', info?.up),
             row('Waktu', new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' })),
-            `${c}╰─────────────────────${n}`,
+            `${box}╰─────────────────────${n}`,
             '',
             '🚀 Pencet \u001b[1;32mStart\u001b[0m buat nyalain server',
         ];
@@ -248,6 +249,8 @@ RGB=$(curl -fsS -m 5 "$BASE/kruzz-warna.txt" 2>/dev/null)
 [[ $RGB =~ ^[0-9]+\;[0-9]+\;[0-9]+$ ]] || RGB=${WARNA[ungu]}
 [[ -n $JUDUL && $JUDUL != *'<'* ]] || JUDUL="KRUZZY EGG"
 [[ $BART == $'\e'* ]] || BART=$(tulis_banner "$JUDUL")
+
+C="\e[38;2;${RGB}m"
 
 banner() {
   printf '\e[2J\e[3J\e[H%s\n\n' "$BART"
