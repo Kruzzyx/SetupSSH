@@ -131,7 +131,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
                     if (ch === ' ') return ch;
                     const w = Math.pow((Math.sin((x + y * 2) / 4 - phase) + 1) / 2, 2);
                     const mix = (a: number, b: number) => Math.round(a + (b - a) * w);
-                    const color = rgb.map((v) => mix(v * 0.45, v + (255 - v) * 0.6)).join(';');
+                    const color = rgb.map((v) => mix(v, v + (255 - v) * 0.5)).join(';');
                     return `\u001b[38;2;${color}m${ch}`;
                 })
                 .join('') + '\u001b[0m';
@@ -149,7 +149,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
             `█████  ███   ███ ${n}`,
             ]).map(shine),
             '',
-            shine(`╭─ ⚡ ${info?.judul ?? 'KRUZZY EGG'} ─────`, 11),
+            `${c}╭─ ⚡ ${info?.judul ?? 'KRUZZY EGG'} ─────${n}`,
             row('OS', info?.os),
             row('CPU', info?.cpu?.slice(0, 28)),
             row('Core', info?.core),
@@ -256,7 +256,7 @@ banner() {
 row() { printf "${C}│${N} %-7s %s\n" "$1" "$2"; }
 
 banner
-printf '\e[38;2;%sm╭─ ⚡ %s ─────\e[0m\n' "$RGB" "$JUDUL"
+printf "${C}╭─ ⚡ %s ─────${N}\n" "$JUDUL"
 row OS "$(. /etc/os-release; echo "$PRETTY_NAME")"
 row Kernel "$(uname -r)"
 row CPU "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
