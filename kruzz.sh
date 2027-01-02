@@ -136,6 +136,14 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
                 .join('') + '\u001b[0m';
         const box = `\u001b[38;2;${rgb.join(';')}m`;
         const row = (k: string, v: any) => `${box}│${n} ${k.padEnd(7)} ${v ?? '...'}`;
+        const step = (terminal as any).kzStep;
+        const pos = Math.floor(Date.now() / 150);
+        const sec = Math.floor((Date.now() - (terminal as any).kzT0) / 1000);
+        const load = Array.from({ length: 10 }, (_, i) => ((i - pos + 10 * pos) % 10 < 3 ? '▰' : '▱')).join('');
+        const foot =
+            step === 'offline'
+                ? '🚀 Pencet \u001b[1;32mStart\u001b[0m buat nyalain server'
+                : `${'◐◓◑◒'[pos % 4]} ${step === 'starting' ? 'Menyalakan' : 'Mematikan'} server ${box}${load}${n} · ${sec}s`;
         const lines = [
             ...(info?.banner ?? [
             `${c}█   █ ████  █   █ █████ █████ █   █`,
@@ -161,7 +169,7 @@ draw = r"""    const handlePowerChangeEvent = (info: any, first: boolean) => {
             row('Waktu', new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' })),
             `${box}╰─────────────────────${n}`,
             '',
-            '🚀 Pencet \u001b[1;32mStart\u001b[0m buat nyalain server',
+            foot,
         ];
         const home = first ? '\u001b[2J\u001b[3J\u001b[H' : '\u001b[H';
         terminal.write(home + lines.map((l) => '\u001b[2K' + l).join('\r\n'));
@@ -172,8 +180,10 @@ hook = """
     const kzStatus = ServerContext.useStoreState((state) => state.status.value);
 
     useEffect(() => {
-        if (!connected || kzStatus !== 'offline' || (terminal as any).kzErr) return;
-        (terminal as any).kzOff = true;
+        if (!connected || !kzStatus || kzStatus === 'running' || (terminal as any).kzErr) return;
+        (terminal as any).kzStep = kzStatus;
+        (terminal as any).kzT0 = Date.now();
+        (terminal as any).kzOff = kzStatus !== 'starting';
         let info: any = (terminal as any).kzInfo ?? null;
         try {
             info = info ?? JSON.parse(localStorage.getItem('kzInfo') || 'null');
@@ -182,6 +192,7 @@ hook = """
         }
         let tick = 0;
         const draw = () => {
+            if ((terminal as any).kzStep === 'run') return;
             if (tick % 14 === 0) {
                 fetch('/kruzz-spec.json', { cache: 'no-store' })
                     .then((r) => r.json())
@@ -207,7 +218,7 @@ s = re.sub(r'(?s)\n    const kzStatus = .*?\}, \[connected, kzStatus\]\);\n', ''
 kz = "kz(line) !== '' && " if 'const kz = ' in s else ''
 new = {
  'STATUS': "(state: string) => { if (state !== 'offline') (terminal as any).kzOff = false; if (state === 'starting') (terminal as any).kzErr = false; },",
- 'CONSOLE_OUTPUT': "(line: string) => { if (line.includes('Kruzzy EGG — ERROR')) (terminal as any).kzErr = true; if (!(terminal as any).kzOff && " + kz + "!line.includes('Daemon]:')) handleConsoleOutput(line); },",
+ 'CONSOLE_OUTPUT': "(line: string) => { if ((terminal as any).kzStep === 'starting' && " + kz + "!line.includes('Daemon]:')) { (terminal as any).kzStep = 'run'; terminal.write('\\r\\n'); } if (line.includes('Kruzzy EGG — ERROR')) (terminal as any).kzErr = true; if (!(terminal as any).kzOff && " + kz + "!line.includes('Daemon]:')) handleConsoleOutput(line); },",
 }
 for k, v in new.items():
     s, n = re.subn(r'(?m)^(\s*\[SocketEvent\.%s\]:).*,[ \t]*$' % k, lambda m: m.group(1) + ' ' + v, s)
